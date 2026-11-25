@@ -11,7 +11,8 @@ const settings = z.object({
   CODEX_MCP_HARD_LIMIT_SECONDS: z.coerce.number().int().positive().default(900),
   CODEX_MCP_MAX_CONCURRENT: z.coerce.number().int().positive().default(4),
   CODEX_MCP_SESSION_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
-  CODEX_MCP_PROGRESS: z.enum(["0", "1"]).default("1"),
+  // The Codex app receives MCP progress notifications but does not display them, so they are off by default.
+  CODEX_MCP_PROGRESS: z.enum(["0", "1"]).default("0"),
 });
 
 export interface ServerConfig {

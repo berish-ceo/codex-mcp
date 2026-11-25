@@ -15,7 +15,7 @@ describe("loadConfig", () => {
       hardLimitSeconds: 900,
       maxConcurrent: 4,
       sessionRetentionDays: 7,
-      progress: true,
+      progress: false,
     });
   });
 
@@ -23,12 +23,12 @@ describe("loadConfig", () => {
     const config = loadConfig({
       CODEX_MCP_ALLOWED_MODELS: "gpt-6-luna, gpt-6.2-sol",
       CODEX_MCP_HARD_LIMIT_SECONDS: "600",
-      CODEX_MCP_PROGRESS: "0",
+      CODEX_MCP_PROGRESS: "1",
     });
     expect(config).toMatchObject({
       allowedModels: ["gpt-6-luna", "gpt-6.2-sol"],
       hardLimitSeconds: 600,
-      progress: false,
+      progress: true,
     });
     expect(() => loadConfig({ CODEX_MCP_MAX_CONCURRENT: "zero" })).toThrow(/CODEX_MCP_MAX_CONCURRENT/);
   });
