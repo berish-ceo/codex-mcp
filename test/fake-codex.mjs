@@ -28,7 +28,7 @@ const schema = JSON.parse(readFileSync(args[args.indexOf("--output-schema") + 1]
 const wantsData = schema.properties.data.anyOf !== undefined;
 appendFileSync(
   process.env.FAKE_CODEX_LOG,
-  `${JSON.stringify({ pid: process.pid, args, cwd: process.cwd(), inner: process.env.CODEX_MCP_INNER, tmpdir: process.env.TMPDIR, prompt })}\n`,
+  `${JSON.stringify({ pid: process.pid, args, cwd: process.cwd(), inner: process.env.CODEX_MCP_INNER, tmpdir: process.env.TMPDIR, codexHome: process.env.CODEX_HOME, prompt })}\n`,
 );
 
 emit({ type: "thread.started", thread_id: sessionId });

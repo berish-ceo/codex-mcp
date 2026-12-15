@@ -12,10 +12,7 @@ import { findSession, recordSession } from "./sessions.js";
 /** Optional parameters that every tool accepts on top of its own. */
 export const callOptions = {
   model: z.string().min(1).optional().describe("Модель Codex. По умолчанию — модель возможности или настройка сервера"),
-  effort: z
-    .enum(EFFORTS)
-    .optional()
-    .describe("Effort рассуждений. По умолчанию — effort возможности или настройка сервера"),
+  effort: effortOption(EFFORTS),
   timeout: z
     .number()
     .int()
@@ -28,7 +25,14 @@ export const callOptions = {
 const callOptionsSchema = z.object(callOptions);
 
 export function toolInput(capability: Capability) {
-  return capability.input.extend(callOptions);
+  return capability.input.extend({ ...callOptions, effort: effortOption(capability.efforts ?? EFFORTS) });
+}
+
+function effortOption(efforts: readonly [Effort, ...Effort[]]) {
+  return z
+    .enum(efforts)
+    .optional()
+    .describe("Effort рассуждений. По умолчанию — effort возможности или настройка сервера");
 }
 
 export const continueInput = z.object({
@@ -119,20 +123,18 @@ export async function runCapability(
   const workdir = typeof args.workdir === "string" ? args.workdir : null;
   const problem = checkModel(config, model) ?? (workdir === null ? null : await checkWorkdir(workdir));
   if (problem !== null) return invalidCall(problem);
-  const budget = Math.min(
-    options.timeout ?? capability.defaults?.timeoutSeconds ?? config.hardLimitSeconds,
-    config.hardLimitSeconds,
-  );
+  const effort = options.effort ?? capability.defaults?.effort ?? config.defaultEffort;
+  const budget = budgetFor(options.timeout, capability, effort, config);
   const plan = (planModel: string): RunPlan => ({
     capability: capability.name,
     data: capability.data,
     model: planModel,
-    effort: options.effort ?? capability.defaults?.effort ?? config.defaultEffort,
+    effort,
     workdir,
     webSearch: capability.webSearch === true,
     prompt: async () => {
       const prepared = await capability.prepare?.(args);
-      return `${preamble(budget, capability.data !== undefined)}\n\n${capability.prompt(args, prepared)}`;
+      return `${preamble(budget, capability.data !== undefined)}\n\n${capability.prompt(args, prepared, effort)}`;
     },
   });
   const deadline = startDeadline(config);
@@ -165,18 +167,25 @@ export async function continueSession(
   }
   const capability = capabilities.find((candidate) => candidate.name === session.capability);
   const model = args.model ?? session.model;
-  const problem = checkModel(config, model) ?? (session.workdir === null ? null : await checkWorkdir(session.workdir));
+  const efforts = capability?.efforts ?? EFFORTS;
+  // Only an explicit effort is checked: the session's own effort was valid when the session started.
+  const effortProblem =
+    args.effort !== undefined && !efforts.includes(args.effort)
+      ? `Effort ${args.effort} is not available for ${session.capability}. Use one of: ${efforts.join(", ")}.`
+      : null;
+  const problem =
+    effortProblem ??
+    checkModel(config, model) ??
+    (session.workdir === null ? null : await checkWorkdir(session.workdir));
   if (problem !== null) return invalidCall(problem);
-  const budget = Math.min(
-    args.timeout ?? capability?.defaults?.timeoutSeconds ?? config.hardLimitSeconds,
-    config.hardLimitSeconds,
-  );
+  const effort = args.effort ?? session.effort;
+  const budget = budgetFor(args.timeout, capability, effort, config);
   return execute(
     {
       capability: session.capability,
       data: capability?.data,
       model,
-      effort: args.effort ?? session.effort,
+      effort,
       workdir: session.workdir,
       resumeSessionId: session.session_id,
       webSearch: capability?.webSearch === true,
@@ -190,6 +199,18 @@ export async function continueSession(
 // Preparation, waiting in the queue and a fallback attempt spend the same hard limit as the first run.
 function startDeadline(config: ServerConfig): Deadline {
   return { signal: AbortSignal.timeout(config.hardLimitSeconds * 1000), startedAt: Date.now() };
+}
+
+/** The call's timeout, else the capability's budget for the effort, else the hard limit; never above the hard limit. */
+function budgetFor(
+  timeout: number | undefined,
+  capability: Capability | undefined,
+  effort: Effort,
+  config: ServerConfig,
+): number {
+  const defaults = capability?.defaults?.timeoutSeconds;
+  const byCapability = typeof defaults === "number" ? defaults : defaults?.[effort];
+  return Math.min(timeout ?? byCapability ?? config.hardLimitSeconds, config.hardLimitSeconds);
 }
 
 async function execute(plan: RunPlan, context: CallContext, deadline: Deadline): Promise<ToolResponse> {
@@ -225,6 +246,7 @@ async function execute(plan: RunPlan, context: CallContext, deadline: Deadline):
         webSearch: plan.webSearch,
         disabledMcpServers: config.disabledMcpServers,
         disabledPlugins: config.disabledPlugins,
+        codexHome: config.codexHome,
       },
       signal,
       context.onStep,

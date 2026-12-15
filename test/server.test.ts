@@ -30,7 +30,8 @@ describe("MCP server", () => {
     expect(byName.get("codex_continue")?.title).toBe("Continue Codex session");
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint).toBe(true);
-      expect(tool.inputSchema.properties?.effort).toMatchObject({ enum: [...EFFORTS] });
+      const efforts = ["codebase_scout", "docs_research"].includes(tool.name) ? ["low", "high", "max"] : [...EFFORTS];
+      expect(tool.inputSchema.properties?.effort).toMatchObject({ enum: efforts });
     }
     expect(byName.get("docs_research")?.inputSchema.properties?.scope).toMatchObject({
       enum: ["current", "history", "all"],

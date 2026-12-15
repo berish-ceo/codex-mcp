@@ -60,12 +60,13 @@ describe("buildDocumentMap", () => {
 describe("docs_research prompt", () => {
   it("starts from the document map and puts it at the end", () => {
     const map = "./: README.md";
-    const prompt = docsResearch.prompt({ query: "q", workdir: "/project", scope: "current" }, map);
+    const prompt = docsResearch.prompt({ query: "q", workdir: "/project", scope: "current" }, map, "low");
     expect(prompt).toContain("1. Начни с карты документов");
     expect(prompt).toContain("7. Остановись");
+    expect(prompt).toContain("не длиннее 400 слов");
     expect(prompt.endsWith(map)).toBe(true);
-    expect(docsResearch.prompt({ query: "q", workdir: "/project", scope: "current" }, "")).not.toContain(
-      "Карта документов",
-    );
+    const deep = docsResearch.prompt({ query: "q", workdir: "/project", scope: "current" }, "", "high");
+    expect(deep).not.toContain("Карта документов");
+    expect(deep).not.toContain("не длиннее");
   });
 });

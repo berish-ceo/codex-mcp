@@ -32,6 +32,8 @@ export interface CodexRun {
   /** MCP servers and plugins of the user's config that this run switches off. */
   readonly disabledMcpServers: readonly string[];
   readonly disabledPlugins: readonly string[];
+  /** CODEX_HOME of the inner run; null keeps the user's own. */
+  readonly codexHome: string | null;
 }
 
 export interface CodexOutcome {
@@ -104,6 +106,7 @@ export async function keepKnownMcpServers(config: ServerConfig): Promise<ServerC
   try {
     const { stdout } = await promisify(execFile)(config.codexPath, ["mcp", "list", "--json"], {
       timeout: MCP_LIST_TIMEOUT_MS,
+      env: withCodexHome(process.env, config.codexHome),
     });
     known = new Set(mcpServerList.parse(JSON.parse(stdout)).map((server) => server.name));
   } catch (error) {
@@ -115,6 +118,10 @@ export async function keepKnownMcpServers(config: ServerConfig): Promise<ServerC
     console.error(`codex-mcp: Codex has no MCP servers ${unknown.join(", ")}, inner runs do not switch them off`);
   }
   return { ...config, disabledMcpServers: config.disabledMcpServers.filter((name) => known.has(name)) };
+}
+
+function withCodexHome(env: NodeJS.ProcessEnv, codexHome: string | null): NodeJS.ProcessEnv {
+  return codexHome === null ? env : { ...env, CODEX_HOME: codexHome };
 }
 
 export function stepLabel(item: CodexItem): string | null {
@@ -167,7 +174,7 @@ export async function runCodex(
 ): Promise<CodexOutcome> {
   const child = spawn(codexPath, buildCodexArgs(run), {
     cwd: run.cwd,
-    env: { ...process.env, [INNER_MARKER]: "1", TMPDIR: run.runDir },
+    env: withCodexHome({ ...process.env, [INNER_MARKER]: "1", TMPDIR: run.runDir }, run.codexHome),
   });
   const finished = new Promise<{ code: number | null; signal: string | null; error?: Error }>((resolve) => {
     child.once("error", (error) => resolve({ code: null, signal: null, error }));

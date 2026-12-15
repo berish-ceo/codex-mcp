@@ -5,7 +5,8 @@
 ## [Не выпущено]
 
 Веб-поиск и выключенные интеграции — по решениям 7 и 8 сессии eventa-lab
-`docs/tracker/process/2026-12-08-research-tools-codex-mcp.md`. Модели и effort — по просьбе владельца.
+`docs/tracker/process/2026-12-08-research-tools-codex-mcp.md`. Модели, effort и отдельный каталог Codex — по просьбе
+владельца.
 
 ### Добавлено
 
@@ -15,12 +16,18 @@
   перечисленные MCP-серверы и плагины. Незнакомые Codex MCP-серверы сервер при старте отбрасывает.
 - Поле возможности `defaults.fallbackModel`: если запуск на модели по умолчанию не вернул ответа, сервер повторяет
   вызов на запасной модели в пределах того же жёсткого лимита.
+- Настройка `CODEX_MCP_CODEX_HOME`: внутренние запуски работают с отдельным каталогом Codex без вашего `AGENTS.md`,
+  skills и плагинов.
+- Поле возможности `efforts`, бюджет `defaults.timeoutSeconds` по effort и effort третьим аргументом `prompt`.
 
 ### Изменено
 
 - Промпты `codebase_scout` и `docs_research` разрешают MCP-инструменты только для чтения и поиска.
 - `codebase_scout` и `docs_research` по умолчанию работают на `opencode-go/deepseek-v4.1-flash` с запасной моделью
   `gpt-6-luna`.
+- `codebase_scout` и `docs_research` принимают effort `low` (по умолчанию), `high` и `max` с бюджетом 90, 300 и
+  300 секунд. Промпты по образцу antigravity-mcp называют глубину по effort, ограничивают отчёт на `low` 500 и 400
+  словами и подробнее описывают проверки для вызывающего.
 - `effort` принимает `low`, `medium`, `high`, `xhigh` и `max`. Значения `none` и `minimal` убраны: модели
   `gpt-6.2-sol` и `gpt-6-luna` их не поддерживают.
 

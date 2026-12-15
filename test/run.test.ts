@@ -51,7 +51,7 @@ describe("runCapability", () => {
       "-m",
       "opencode-go/deepseek-v4.1-flash",
       "-c",
-      'model_reasoning_effort="medium"',
+      'model_reasoning_effort="low"',
       "-c",
       "notify=[]",
       "--output-schema",
@@ -66,8 +66,20 @@ describe("runCapability", () => {
     expect(launch?.inner).toBe("1");
     expect(basename(launch?.tmpdir ?? "")).toMatch(/^codex-mcp-run-/);
     expect(existsSync(launch?.tmpdir ?? "")).toBe(false);
-    expect(launch?.prompt).toContain("около 180 секунд");
+    expect(launch?.prompt).toContain("около 90 секунд");
+    expect(launch?.prompt).toContain("Глубина (low)");
+    expect(launch?.prompt).toContain("не длиннее 500 слов");
     expect(launch?.prompt).toContain("Вопрос: где переподключение?");
+  });
+
+  it("runs Codex with the configured CODEX_HOME and gives high effort the longer budget without a word limit", async () => {
+    const { dir, config, launches } = await setup({ codexHome: "/opt/codex-mcp-home" });
+    await call(scout, { query: "где?", workdir: dir, effort: "high" }, config);
+
+    const [launch] = await launches();
+    expect(launch?.codexHome).toBe("/opt/codex-mcp-home");
+    expect(launch?.prompt).toContain("около 300 секунд");
+    expect(launch?.prompt).not.toContain("не длиннее");
   });
 
   it("starts without workdir in an empty run directory and applies call options", async () => {
@@ -251,8 +263,23 @@ describe("continueSession", () => {
       "-",
     ]);
     expect(resumed?.cwd).toBe(await realpath(dir));
-    expect(resumed?.prompt).toContain("около 180 секунд");
+    expect(resumed?.prompt).toContain("около 300 секунд");
     expect(resumed?.prompt).toContain("а где это вызывается?");
+  });
+
+  it("rejects an explicit effort that the session's tool does not accept", async () => {
+    const { dir, config, launches } = await setup();
+    const context = { config, signal: new AbortController().signal, onStep: () => {} };
+    await call(scout, { query: "где?", workdir: dir }, config);
+    const response = await continueSession(
+      { session_id: SESSION, message: "дальше", effort: "medium" },
+      [scout],
+      context,
+    );
+
+    expect(response.isError).toBe(true);
+    expect(response.content[0]?.text).toContain("Effort medium is not available for codebase_scout");
+    expect(await launches()).toHaveLength(1);
   });
 
   it("keeps web search when it resumes a codex_agent conversation", async () => {

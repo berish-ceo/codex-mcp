@@ -1,10 +1,11 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { EFFORTS, type Effort } from "./capability.js";
 
 const settings = z.object({
   CODEX_MCP_CODEX_PATH: z.string().min(1).default("codex"),
+  CODEX_MCP_CODEX_HOME: z.string().refine(isAbsolute, "must be an absolute path").optional(),
   CODEX_MCP_DEFAULT_MODEL: z.string().min(1).default("gpt-6.2-sol"),
   CODEX_MCP_DEFAULT_EFFORT: z.enum(EFFORTS).default("medium"),
   CODEX_MCP_ALLOWED_MODELS: z.string().optional(),
@@ -19,6 +20,8 @@ const settings = z.object({
 
 export interface ServerConfig {
   readonly codexPath: string;
+  /** CODEX_HOME of inner runs, for example a minimal one without the user's AGENTS.md and skills; null keeps the user's own. */
+  readonly codexHome: string | null;
   readonly defaultModel: string;
   readonly defaultEffort: Effort;
   /** null allows every model that Codex knows. */
@@ -44,6 +47,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const allowedModels = parseList(values.CODEX_MCP_ALLOWED_MODELS);
   return {
     codexPath: values.CODEX_MCP_CODEX_PATH,
+    codexHome: values.CODEX_MCP_CODEX_HOME ?? null,
     defaultModel: values.CODEX_MCP_DEFAULT_MODEL,
     defaultEffort: values.CODEX_MCP_DEFAULT_EFFORT,
     allowedModels: allowedModels.length ? allowedModels : null,

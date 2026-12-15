@@ -23,6 +23,7 @@ export async function setup(overrides: Partial<ServerConfig> = {}) {
   process.env.FAKE_CODEX_LOG = log;
   const config: ServerConfig = {
     codexPath: new URL("./fake-codex.mjs", import.meta.url).pathname,
+    codexHome: null,
     defaultModel: "gpt-6.2-sol",
     defaultEffort: "medium",
     allowedModels: null,
