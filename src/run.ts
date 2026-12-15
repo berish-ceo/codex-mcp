@@ -98,7 +98,14 @@ interface RunPlan {
   readonly effort: Effort;
   readonly workdir: string | null;
   readonly resumeSessionId?: string;
+  readonly webSearch: boolean;
   readonly prompt: () => Promise<string>;
+}
+
+interface Deadline {
+  /** Aborts when the hard limit of the whole call is reached. */
+  readonly signal: AbortSignal;
+  readonly startedAt: number;
 }
 
 export async function runCapability(
@@ -116,20 +123,32 @@ export async function runCapability(
     options.timeout ?? capability.defaults?.timeoutSeconds ?? config.hardLimitSeconds,
     config.hardLimitSeconds,
   );
-  return execute(
-    {
-      capability: capability.name,
-      data: capability.data,
-      model,
-      effort: options.effort ?? capability.defaults?.effort ?? config.defaultEffort,
-      workdir,
-      prompt: async () => {
-        const prepared = await capability.prepare?.(args);
-        return `${preamble(budget, capability.data !== undefined)}\n\n${capability.prompt(args, prepared)}`;
-      },
+  const plan = (planModel: string): RunPlan => ({
+    capability: capability.name,
+    data: capability.data,
+    model: planModel,
+    effort: options.effort ?? capability.defaults?.effort ?? config.defaultEffort,
+    workdir,
+    webSearch: capability.webSearch === true,
+    prompt: async () => {
+      const prepared = await capability.prepare?.(args);
+      return `${preamble(budget, capability.data !== undefined)}\n\n${capability.prompt(args, prepared)}`;
     },
-    context,
-  );
+  });
+  const deadline = startDeadline(config);
+  const first = await execute(plan(model), context, deadline);
+  const fallback = options.model === undefined ? capability.defaults?.fallbackModel : undefined;
+  const interrupted = context.signal.aborted || deadline.signal.aborted;
+  if (
+    fallback === undefined ||
+    first.structuredContent?.status !== "failed" ||
+    interrupted ||
+    checkModel(config, fallback) !== null
+  ) {
+    return first;
+  }
+  log(`${capability.name} retries on fallback model ${fallback}: ${first.structuredContent.error}`);
+  return execute(plan(fallback), context, deadline);
 }
 
 export async function continueSession(
@@ -160,17 +179,23 @@ export async function continueSession(
       effort: args.effort ?? session.effort,
       workdir: session.workdir,
       resumeSessionId: session.session_id,
+      webSearch: capability?.webSearch === true,
       prompt: async () => `${budgetInstructions(budget)}\n\n${args.message}`,
     },
     context,
+    startDeadline(config),
   );
 }
 
-async function execute(plan: RunPlan, context: CallContext): Promise<ToolResponse> {
+// Preparation, waiting in the queue and a fallback attempt spend the same hard limit as the first run.
+function startDeadline(config: ServerConfig): Deadline {
+  return { signal: AbortSignal.timeout(config.hardLimitSeconds * 1000), startedAt: Date.now() };
+}
+
+async function execute(plan: RunPlan, context: CallContext, deadline: Deadline): Promise<ToolResponse> {
   const { config } = context;
-  const startedAt = Date.now();
-  // Preparation and waiting in the queue spend the same hard limit as the run itself.
-  const hardLimit = AbortSignal.timeout(config.hardLimitSeconds * 1000);
+  const { startedAt } = deadline;
+  const hardLimit = deadline.signal;
   const signal = AbortSignal.any([context.signal, hardLimit]);
   const runDir = await mkdtemp(join(tmpdir(), RUN_DIR_PREFIX));
   let release: (() => Promise<void>) | undefined;
@@ -197,6 +222,9 @@ async function execute(plan: RunPlan, context: CallContext): Promise<ToolRespons
         effort: plan.effort,
         outputSchemaPath,
         resumeSessionId: plan.resumeSessionId,
+        webSearch: plan.webSearch,
+        disabledMcpServers: config.disabledMcpServers,
+        disabledPlugins: config.disabledPlugins,
       },
       signal,
       context.onStep,

@@ -26,6 +26,8 @@ export async function setup(overrides: Partial<ServerConfig> = {}) {
     defaultModel: "gpt-6.2-sol",
     defaultEffort: "medium",
     allowedModels: null,
+    disabledMcpServers: [],
+    disabledPlugins: [],
     hardLimitSeconds: 900,
     maxConcurrent: 4,
     sessionRetentionDays: 7,

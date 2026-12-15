@@ -8,6 +8,8 @@ const settings = z.object({
   CODEX_MCP_DEFAULT_MODEL: z.string().min(1).default("gpt-6.2-sol"),
   CODEX_MCP_DEFAULT_EFFORT: z.enum(EFFORTS).default("medium"),
   CODEX_MCP_ALLOWED_MODELS: z.string().optional(),
+  CODEX_MCP_DISABLED_MCP_SERVERS: z.string().optional(),
+  CODEX_MCP_DISABLED_PLUGINS: z.string().optional(),
   CODEX_MCP_HARD_LIMIT_SECONDS: z.coerce.number().int().positive().default(900),
   CODEX_MCP_MAX_CONCURRENT: z.coerce.number().int().positive().default(4),
   CODEX_MCP_SESSION_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
@@ -21,6 +23,10 @@ export interface ServerConfig {
   readonly defaultEffort: Effort;
   /** null allows every model that Codex knows. */
   readonly allowedModels: readonly string[] | null;
+  /** MCP servers of the user's Codex config that inner runs switch off. */
+  readonly disabledMcpServers: readonly string[];
+  /** Plugins of the user's Codex config, as `name@marketplace`, that inner runs switch off. */
+  readonly disabledPlugins: readonly string[];
   readonly hardLimitSeconds: number;
   readonly maxConcurrent: number;
   readonly sessionRetentionDays: number;
@@ -35,18 +41,26 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Invalid codex-mcp settings:\n${z.prettifyError(parsed.error)}`);
   }
   const values = parsed.data;
-  const allowedModels = values.CODEX_MCP_ALLOWED_MODELS?.split(",")
-    .map((model) => model.trim())
-    .filter((model) => model !== "");
+  const allowedModels = parseList(values.CODEX_MCP_ALLOWED_MODELS);
   return {
     codexPath: values.CODEX_MCP_CODEX_PATH,
     defaultModel: values.CODEX_MCP_DEFAULT_MODEL,
     defaultEffort: values.CODEX_MCP_DEFAULT_EFFORT,
-    allowedModels: allowedModels?.length ? allowedModels : null,
+    allowedModels: allowedModels.length ? allowedModels : null,
+    disabledMcpServers: parseList(values.CODEX_MCP_DISABLED_MCP_SERVERS),
+    disabledPlugins: parseList(values.CODEX_MCP_DISABLED_PLUGINS),
     hardLimitSeconds: values.CODEX_MCP_HARD_LIMIT_SECONDS,
     maxConcurrent: values.CODEX_MCP_MAX_CONCURRENT,
     sessionRetentionDays: values.CODEX_MCP_SESSION_RETENTION_DAYS,
     progress: values.CODEX_MCP_PROGRESS === "1",
     stateDir: join(homedir(), ".cache", "codex-mcp"),
   };
+}
+
+/** Items of a comma-separated setting without blanks. */
+function parseList(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
 }

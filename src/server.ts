@@ -45,7 +45,7 @@ export function createServer(config: ServerConfig, capabilities: readonly Capabi
   return server;
 }
 
-function isInnerRun(): boolean {
+export function isInnerRun(): boolean {
   return process.env[INNER_MARKER] === "1" || basename(tmpdir()).startsWith(RUN_DIR_PREFIX);
 }
 

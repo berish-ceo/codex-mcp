@@ -12,6 +12,8 @@ describe("loadConfig", () => {
       defaultModel: "gpt-6.2-sol",
       defaultEffort: "medium",
       allowedModels: null,
+      disabledMcpServers: [],
+      disabledPlugins: [],
       hardLimitSeconds: 900,
       maxConcurrent: 4,
       sessionRetentionDays: 7,
@@ -22,11 +24,15 @@ describe("loadConfig", () => {
   it("reads the settings and rejects invalid values", () => {
     const config = loadConfig({
       CODEX_MCP_ALLOWED_MODELS: "gpt-6-luna, gpt-6.2-sol",
+      CODEX_MCP_DISABLED_MCP_SERVERS: "node_repl, computer-use",
+      CODEX_MCP_DISABLED_PLUGINS: "browser@openai-bundled",
       CODEX_MCP_HARD_LIMIT_SECONDS: "600",
       CODEX_MCP_PROGRESS: "1",
     });
     expect(config).toMatchObject({
       allowedModels: ["gpt-6-luna", "gpt-6.2-sol"],
+      disabledMcpServers: ["node_repl", "computer-use"],
+      disabledPlugins: ["browser@openai-bundled"],
       hardLimitSeconds: 600,
       progress: true,
     });

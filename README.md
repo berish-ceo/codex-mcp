@@ -17,14 +17,19 @@ MCP-сервер, который даёт MCP-клиенту локальный 
 
 | Инструмент | Заголовок | Что делает |
 | --- | --- | --- |
-| `codex_agent` | Codex agent | Свободная исследовательская задача: `task`, необязательные `workdir`, `model`, `effort`, `timeout` |
+| `codex_agent` | Codex agent | Свободная исследовательская задача, в сети ищет встроенным поиском Codex: `task`, необязательные `workdir`, `model`, `effort`, `timeout` |
 | `codex_continue` | Continue Codex session | Уточнение в беседе любого вызова: `session_id`, `message` |
 | `codebase_scout` | Codebase scout | Разведка кода проекта: `query`, `workdir`, `focus_files` |
 | `docs_research` | Docs research | Поиск по документации проекта: `query`, `workdir`, `focus_files`, `scope` |
 
 Каждый инструмент принимает необязательные `model`, `effort` и `timeout` (рекомендованный бюджет в секундах).
-`effort` принимает значения `none`, `minimal`, `low`, `medium`, `high`, `xhigh` и `max`. Grounded search и
-чтение URL появятся отдельно.
+`effort` принимает значения `low`, `medium`, `high`, `xhigh` и `max`. Отдельные инструменты grounded search и
+чтения URL появятся позже, а пока в сети ищет `codex_agent`.
+
+`codebase_scout` и `docs_research` по умолчанию работают на `opencode-go/deepseek-v4.1-flash`. Эта модель доступна
+только через маршрутизацию моделей opencodex. Если запуск на ней не вернул ответа, сервер повторяет вызов на
+`gpt-6-luna`, а поле `model` ответа называет модель, которая ответила. `codex_agent` работает на модели сервера,
+по умолчанию `gpt-6.2-sol`.
 
 ## Ответ
 
@@ -67,9 +72,12 @@ supports_parallel_tool_calls = true
 
 [mcp_servers.codex-mcp.env]
 CODEX_MCP_DEFAULT_MODEL = "gpt-6.2-sol"
-CODEX_MCP_ALLOWED_MODELS = "gpt-6-luna,gpt-6.2-sol"
+CODEX_MCP_ALLOWED_MODELS = "gpt-6-luna,gpt-6.2-sol,opencode-go/deepseek-v4.1-flash"
 # Нужен, если codex в PATH не знает этих моделей. Путь к Codex из приложения ChatGPT на macOS:
 # CODEX_MCP_CODEX_PATH = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+# Выключить во внутренних запусках выполнение кода и управление браузером из приложения ChatGPT:
+# CODEX_MCP_DISABLED_MCP_SERVERS = "node_repl,computer-use"
+# CODEX_MCP_DISABLED_PLUGINS = "browser@openai-bundled,chrome@openai-bundled,computer-use@openai-bundled,unified-computer-use@openai-bundled"
 ```
 
 Первый запуск после обновления на GitHub ставит зависимости и собирает пакет. В проверке это заняло 113 секунд, а
@@ -93,6 +101,8 @@ CODEX_MCP_ALLOWED_MODELS = "gpt-6-luna,gpt-6.2-sol"
 | `CODEX_MCP_DEFAULT_MODEL` | `gpt-6.2-sol` | Модель по умолчанию |
 | `CODEX_MCP_DEFAULT_EFFORT` | `medium` | Effort по умолчанию |
 | `CODEX_MCP_ALLOWED_MODELS` | не задан | Разрешённые модели через запятую. Без списка проходит любая модель, которую знает Codex |
+| `CODEX_MCP_DISABLED_MCP_SERVERS` | не задан | MCP-серверы вашей конфигурации Codex, которые внутренние запуски выключают, через запятую. Сервер при старте отбрасывает имена, которых Codex не знает |
+| `CODEX_MCP_DISABLED_PLUGINS` | не задан | Плагины в виде `имя@маркетплейс`, которые внутренние запуски выключают, через запятую |
 | `CODEX_MCP_HARD_LIMIT_SECONDS` | `900` | Жёсткий предел одного вызова, включая ожидание в очереди |
 | `CODEX_MCP_MAX_CONCURRENT` | `4` | Общий лимит одновременных запусков для всех экземпляров сервера |
 | `CODEX_MCP_SESSION_RETENTION_DAYS` | `7` | Сколько дней можно продолжать беседу через `codex_continue` |
@@ -100,8 +110,12 @@ CODEX_MCP_ALLOWED_MODELS = "gpt-6-luna,gpt-6.2-sol"
 
 ## Что важно знать
 
-- Внутренний Codex получает вашу конфигурацию целиком. Исключение одно: `notify` во внутренних запусках отключён,
-  чтобы ваша программа уведомлений не получала события служебных ходов.
+- Внутренний Codex получает вашу конфигурацию целиком, с тремя исключениями. `notify` во внутренних запусках
+  отключён, чтобы ваша программа уведомлений не получала события служебных ходов. `codex_agent` получает встроенный
+  веб-поиск Codex, даже если он выключен в конфигурации. MCP-серверы и плагины из `CODEX_MCP_DISABLED_MCP_SERVERS` и
+  `CODEX_MCP_DISABLED_PLUGINS` во внутренних запусках выключены.
+- Промпты `codebase_scout` и `docs_research` разрешают MCP-инструменты только для чтения и поиска. Инструменты,
+  которые настройки не выключают, ограничены только этим правилом.
 - Возможности, которые работают с проектом, запускаются в его каталоге и видят его `AGENTS.md`, настройки, skills и
   hooks.
 - Внутренний Codex получает свой `TMPDIR` — временный каталог вызова, который удаляется после ответа. По этому

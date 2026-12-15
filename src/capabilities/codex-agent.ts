@@ -6,6 +6,7 @@ export default defineCapability({
   title: "Codex agent",
   description:
     "Свободная исследовательская задача для локального Codex только для чтения: поиск по коду, документам и сети с ответом в Markdown. " +
+    "В сети агент ищет встроенным веб-поиском Codex и читает найденные страницы. " +
     "Файлы агент не меняет. С workdir он работает в каталоге проекта и видит его AGENTS.md, без него стартует в пустом временном каталоге. " +
     "Уточнение — через codex_continue.",
   input: z.object({
@@ -16,5 +17,6 @@ export default defineCapability({
       .describe("Абсолютный путь к проекту. Без него агент стартует в пустом временном каталоге"),
   }),
   defaults: { timeoutSeconds: 300 },
+  webSearch: true,
   prompt: ({ task }) => task,
 });

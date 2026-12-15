@@ -34,7 +34,7 @@ describe("runCapability", () => {
       error: null,
       session_id: SESSION,
       capability: "codebase_scout",
-      model: "gpt-6.2-sol",
+      model: "opencode-go/deepseek-v4.1-flash",
       steps: ["shell · rg", "codegraph · find_callers ×2"],
       data: { locations: [{ path: "src/a.ts", line: 3 }] },
     });
@@ -49,7 +49,7 @@ describe("runCapability", () => {
       "--json",
       "--skip-git-repo-check",
       "-m",
-      "gpt-6.2-sol",
+      "opencode-go/deepseek-v4.1-flash",
       "-c",
       'model_reasoning_effort="medium"',
       "-c",
@@ -81,6 +81,35 @@ describe("runCapability", () => {
     expect(basename(launch?.cwd ?? "")).toBe("workdir");
     expect(basename(dirname(launch?.cwd ?? ""))).toMatch(/^codex-mcp-run-/);
     expect(launch?.prompt).toContain("около 60 секунд");
+  });
+
+  it("gives only codex_agent web search and switches off the configured MCP servers and plugins", async () => {
+    const { dir, config, launches } = await setup({
+      disabledMcpServers: ["node_repl"],
+      disabledPlugins: ["browser@openai-bundled"],
+    });
+    const response = await call(agent, { task: "TRIGGER_WEB_SEARCH найди" }, config);
+    await call(scout, { query: "где?", workdir: dir }, config);
+
+    expect(response.structuredContent?.steps).toContain("web search · nats latest version");
+    const [agentLaunch, scoutLaunch] = await launches();
+    const switchedOff = ["mcp_servers.node_repl.enabled=false", "plugins.browser@openai-bundled.enabled=false"];
+    expect(agentLaunch?.args).toEqual(expect.arrayContaining(['web_search="live"', ...switchedOff]));
+    expect(scoutLaunch?.args).toEqual(expect.arrayContaining(switchedOff));
+    expect(scoutLaunch?.args).not.toContain('web_search="live"');
+    expect(scoutLaunch?.prompt).toContain("MCP-инструменты вызывай только для чтения и поиска");
+  });
+
+  it("retries on the fallback model when the default model gives no answer", async () => {
+    const { dir, config, launches } = await setup();
+    const shaky = { ...scout, defaults: { ...scout.defaults, model: "broken-model" } };
+    const response = await call(shaky, { query: "где?", workdir: dir }, config);
+    expect(response.structuredContent).toMatchObject({ status: "success", model: "gpt-6-luna" });
+
+    const explicit = await call(shaky, { query: "где?", workdir: dir, model: "broken-model" }, config);
+    expect(explicit.structuredContent).toMatchObject({ status: "failed", model: "broken-model" });
+    const models = (await launches()).map((launch) => launch.args[launch.args.indexOf("-m") + 1]);
+    expect(models).toEqual(["broken-model", "gpt-6-luna", "broken-model"]);
   });
 
   it("treats timeout as a recommendation that does not cut off the answer", async () => {
@@ -157,7 +186,7 @@ describe("runCapability", () => {
     const { dir, config, launches } = await setup({ allowedModels: ["gpt-6-luna"] });
     const disallowed = await call(scout, { query: "q", workdir: dir }, config);
     expect(disallowed).toMatchObject({ isError: true });
-    expect(disallowed.content[0]?.text).toContain("Model gpt-6.2-sol is not allowed");
+    expect(disallowed.content[0]?.text).toContain("Model opencode-go/deepseek-v4.1-flash is not allowed");
 
     const relative = await call(scout, { query: "q", workdir: "src", model: "gpt-6-luna" }, config);
     expect(relative.content[0]?.text).toContain("absolute path");
@@ -209,7 +238,7 @@ describe("continueSession", () => {
       "--json",
       "--skip-git-repo-check",
       "-m",
-      "gpt-6.2-sol",
+      "opencode-go/deepseek-v4.1-flash",
       "-c",
       'model_reasoning_effort="high"',
       "-c",
@@ -224,6 +253,17 @@ describe("continueSession", () => {
     expect(resumed?.cwd).toBe(await realpath(dir));
     expect(resumed?.prompt).toContain("около 180 секунд");
     expect(resumed?.prompt).toContain("а где это вызывается?");
+  });
+
+  it("keeps web search when it resumes a codex_agent conversation", async () => {
+    const { config, launches } = await setup();
+    const context = { config, signal: new AbortController().signal, onStep: () => {} };
+    await call(agent, { task: "найди" }, config);
+    await continueSession({ session_id: SESSION, message: "а ещё?" }, [agent], context);
+
+    const resumed = (await launches())[1];
+    expect(resumed?.args.slice(0, 2)).toEqual(["exec", "resume"]);
+    expect(resumed?.args).toContain('web_search="live"');
   });
 
   it("resumes a session without workdir in a new empty directory", async () => {

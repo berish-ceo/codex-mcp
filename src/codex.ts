@@ -1,9 +1,11 @@
 // Everything about the Codex CLI lives here: flags, the process, and `codex exec --json` events.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { basename } from "node:path";
 import { createInterface } from "node:readline";
+import { promisify } from "node:util";
 import { z } from "zod";
 import type { Effort } from "./capability.js";
+import type { ServerConfig } from "./config.js";
 
 /** Environment marker of inner runs. A codex-mcp server that sees it publishes no tools. */
 export const INNER_MARKER = "CODEX_MCP_INNER";
@@ -15,6 +17,7 @@ export const RUN_DIR_PREFIX = "codex-mcp-run-";
 
 const KILL_GRACE_MS = 3000;
 const STDERR_TAIL_CHARS = 4000;
+const MCP_LIST_TIMEOUT_MS = 20_000;
 
 export interface CodexRun {
   readonly prompt: string;
@@ -24,6 +27,11 @@ export interface CodexRun {
   readonly effort: Effort;
   readonly outputSchemaPath: string;
   readonly resumeSessionId?: string;
+  /** Built-in Codex web search for this run. */
+  readonly webSearch: boolean;
+  /** MCP servers and plugins of the user's config that this run switches off. */
+  readonly disabledMcpServers: readonly string[];
+  readonly disabledPlugins: readonly string[];
 }
 
 export interface CodexOutcome {
@@ -57,8 +65,15 @@ const codexEvent = z.object({
 type CodexItem = NonNullable<z.infer<typeof codexEvent>["item"]>;
 
 const apiError = z.object({ error: z.object({ message: z.string() }) });
+const mcpServerList = z.array(z.object({ name: z.string() }));
 
 export function buildCodexArgs(run: CodexRun): string[] {
+  // Codex splits a -c key on dots and keeps quotes as part of the name, so names go unquoted.
+  const overrides = [
+    ...(run.webSearch ? ['web_search="live"'] : []),
+    ...run.disabledMcpServers.map((name) => `mcp_servers.${name}.enabled=false`),
+    ...run.disabledPlugins.map((id) => `plugins.${id}.enabled=false`),
+  ];
   const common = [
     "--json",
     "--skip-git-repo-check",
@@ -68,6 +83,7 @@ export function buildCodexArgs(run: CodexRun): string[] {
     `model_reasoning_effort="${run.effort}"`,
     "-c",
     "notify=[]",
+    ...overrides.flatMap((override) => ["-c", override]),
     "--output-schema",
     run.outputSchemaPath,
   ];
@@ -76,6 +92,29 @@ export function buildCodexArgs(run: CodexRun): string[] {
     return ["exec", "resume", ...common, "-c", 'sandbox_mode="read-only"', run.resumeSessionId, "-"];
   }
   return ["exec", ...common, "-s", "read-only", "-C", run.cwd, "-"];
+}
+
+/**
+ * Codex refuses to load a config that switches off an MCP server it does not know, so a stale name in
+ * CODEX_MCP_DISABLED_MCP_SERVERS would fail every run. Keeps only the servers that `codex mcp list` reports.
+ */
+export async function keepKnownMcpServers(config: ServerConfig): Promise<ServerConfig> {
+  if (config.disabledMcpServers.length === 0) return config;
+  let known: Set<string>;
+  try {
+    const { stdout } = await promisify(execFile)(config.codexPath, ["mcp", "list", "--json"], {
+      timeout: MCP_LIST_TIMEOUT_MS,
+    });
+    known = new Set(mcpServerList.parse(JSON.parse(stdout)).map((server) => server.name));
+  } catch (error) {
+    console.error(`codex-mcp: cannot list Codex MCP servers, CODEX_MCP_DISABLED_MCP_SERVERS is used as is: ${error}`);
+    return config;
+  }
+  const unknown = config.disabledMcpServers.filter((name) => !known.has(name));
+  if (unknown.length > 0) {
+    console.error(`codex-mcp: Codex has no MCP servers ${unknown.join(", ")}, inner runs do not switch them off`);
+  }
+  return { ...config, disabledMcpServers: config.disabledMcpServers.filter((name) => known.has(name)) };
 }
 
 export function stepLabel(item: CodexItem): string | null {
@@ -172,7 +211,8 @@ export async function runCodex(
     if (item.type === "agent_message" && event.type === "item.completed" && item.text !== undefined) {
       lastMessage = item.text;
     }
-    const label = stepLabel(item);
+    // A web search starts with an empty query and reports the query when it completes.
+    const label = item.type === "web_search" && event.type === "item.started" ? null : stepLabel(item);
     if (label !== null && !seenItems.has(item.id)) {
       seenItems.add(item.id);
       steps.push(label);

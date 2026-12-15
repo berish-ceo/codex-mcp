@@ -4,6 +4,16 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const args = process.argv.slice(2);
+if (args[0] === "mcp") {
+  // `codex mcp list --json` for the startup check of switched-off MCP servers.
+  process.stdout.write(
+    JSON.stringify([
+      { name: "node_repl", enabled: true },
+      { name: "codegraph", enabled: true },
+    ]),
+  );
+  process.exit(0);
+}
 const prompt = readFileSync(0, "utf8");
 const has = (word) => prompt.includes(word);
 const emit = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
@@ -25,12 +35,18 @@ emit({ type: "thread.started", thread_id: sessionId });
 emit({ type: "turn.started" });
 emit({ type: "item.completed", item: { id: "item_0", type: "error", message: "warning that is not a step" } });
 if (has("TRIGGER_FAIL_EARLY")) fail();
+if (args[args.indexOf("-m") + 1].includes("broken")) fail();
 if (has("TRIGGER_NOTHING")) await sleep(30_000);
 const command = { id: "item_1", type: "command_execution", command: "/bin/zsh -lc 'rg reconnect src'" };
 emit({ type: "item.started", item: command });
 emit({ type: "item.completed", item: { ...command, exit_code: 0 } });
 for (const id of ["item_2", "item_3"]) {
   emit({ type: "item.completed", item: { id, type: "mcp_tool_call", server: "codegraph", tool: "find_callers" } });
+}
+if (has("TRIGGER_WEB_SEARCH")) {
+  const search = { id: "item_7", type: "web_search", query: "" };
+  emit({ type: "item.started", item: search });
+  emit({ type: "item.completed", item: { ...search, query: "nats latest version" } });
 }
 emit({ type: "item.completed", item: { id: "item_4", type: "agent_message", text: "Ищу места переподключения." } });
 if (has("TRIGGER_SLOW")) await sleep(30_000);

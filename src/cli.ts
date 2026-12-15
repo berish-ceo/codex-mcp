@@ -1,6 +1,7 @@
 // Direct capability run without an MCP client: node dist/cli.js <name> --input '<json>'.
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { keepKnownMcpServers } from "./codex.js";
 import { loadConfig } from "./config.js";
 import { loadCapabilities } from "./loader.js";
 import { runCapability, toolInput } from "./run.js";
@@ -9,7 +10,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: { input: { type: "string", default: "{}" } },
 });
-const config = loadConfig();
+const config = await keepKnownMcpServers(loadConfig());
 const capabilities = await loadCapabilities();
 const capability = capabilities.find((candidate) => candidate.name === positionals[0]);
 if (capability === undefined) {

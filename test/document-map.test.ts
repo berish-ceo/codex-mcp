@@ -62,7 +62,7 @@ describe("docs_research prompt", () => {
     const map = "./: README.md";
     const prompt = docsResearch.prompt({ query: "q", workdir: "/project", scope: "current" }, map);
     expect(prompt).toContain("1. Начни с карты документов");
-    expect(prompt).toContain("6. Остановись");
+    expect(prompt).toContain("7. Остановись");
     expect(prompt.endsWith(map)).toBe(true);
     expect(docsResearch.prompt({ query: "q", workdir: "/project", scope: "current" }, "")).not.toContain(
       "Карта документов",

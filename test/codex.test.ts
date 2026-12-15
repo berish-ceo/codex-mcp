@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { stepLabel } from "../src/codex.js";
+import { keepKnownMcpServers, stepLabel } from "../src/codex.js";
+import { setup } from "./helpers.js";
 
 describe("stepLabel", () => {
   it("names the program of a shell command with or without quotes", () => {
@@ -15,5 +16,15 @@ describe("stepLabel", () => {
     );
     expect(stepLabel({ id: "1", type: "agent_message", text: "готово" })).toBeNull();
     expect(stepLabel({ id: "1", type: "error" })).toBeNull();
+  });
+});
+
+describe("keepKnownMcpServers", () => {
+  it("drops MCP servers that Codex does not know and keeps the list when Codex cannot list them", async () => {
+    const { config } = await setup({ disabledMcpServers: ["node_repl", "gone"] });
+    expect((await keepKnownMcpServers(config)).disabledMcpServers).toEqual(["node_repl"]);
+
+    const unlisted = await keepKnownMcpServers({ ...config, codexPath: "/nonexistent/codex" });
+    expect(unlisted.disabledMcpServers).toEqual(["node_repl", "gone"]);
   });
 });

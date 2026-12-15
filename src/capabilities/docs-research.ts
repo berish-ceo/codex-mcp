@@ -24,7 +24,12 @@ export default defineCapability({
       .default("current")
       .describe("current — текущие документы, history — документы прошлых версий, all — всё вместе"),
   }),
-  defaults: { model: "gpt-6.2-sol", effort: "medium", timeoutSeconds: 180 },
+  defaults: {
+    model: "opencode-go/deepseek-v4.1-flash",
+    fallbackModel: "gpt-6-luna",
+    effort: "medium",
+    timeoutSeconds: 180,
+  },
   prepare: ({ workdir }) => buildDocumentMap(workdir),
   prompt: ({ query, focus_files, scope }, documentMap) => {
     const strategy = [
@@ -32,6 +37,7 @@ export default defineCapability({
       "Открывай исходный код, только когда документы не отвечают на вопрос, и помечай такое доказательство как код. Не открывай код, чтобы подтвердить то, что уже сказано в документах.",
       "Пропускай сгенерированные и сторонние файлы: диффы, lock-файлы, результаты сборки, node_modules, .git и кэши.",
       "Объединяй независимые поиски и чтения в один шаг. Читай командами, которые ничего не меняют: rg, sed -n, ls, git log. Не запускай тесты, сборки, приложения и серверы.",
+      "MCP-инструменты вызывай только для чтения и поиска, например CodeGraph и Context7. Не выполняй через них код, не управляй браузером и приложениями, не пиши во внешние сервисы и не запускай другие модели.",
       "Остановись, когда лучшие документы найдены и цитаты проверены.",
     ];
     if (documentMap !== "") {
